@@ -31,6 +31,13 @@ type minioClient interface {
 		opts minio.PutObjectOptions,
 	) (minio.UploadInfo, error)
 
+	GetObject(
+		ctx context.Context,
+		bucketName string,
+		objectName string,
+		opts minio.GetObjectOptions,
+	) (*minio.Object, error)
+
 	RemoveObject(
 		ctx context.Context,
 		bucketName string,
@@ -166,4 +173,26 @@ func (store *ObjectStore) Delete(
 	}
 
 	return nil
+}
+
+func (store *ObjectStore) Open(
+	ctx context.Context,
+	objectKey string,
+) (io.ReadCloser, error) {
+	object, err := store.client.GetObject(
+		ctx,
+		store.bucket,
+		objectKey,
+		minio.GetObjectOptions{},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("get object from minio: %w", err)
+	}
+
+	if _, err := object.Stat(); err != nil {
+		_ = object.Close()
+		return nil, fmt.Errorf("stat object in minio: %w", err)
+	}
+
+	return object, nil
 }

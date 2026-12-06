@@ -92,6 +92,15 @@ func (f *fakeMinioClient) RemoveObject(
 	return f.deleteErr
 }
 
+func (f *fakeMinioClient) GetObject(
+	ctx context.Context,
+	bucketName string,
+	objectName string,
+	opts minio.GetObjectOptions,
+) (*minio.Object, error) {
+	return nil, errors.New("GetObject is not implemented by fakeMinioClient")
+}
+
 func TestNewObjectStoreUsesExistingBucket(t *testing.T) {
 	client := &fakeMinioClient{
 		bucketExists: true,
