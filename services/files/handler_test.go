@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 
 	"bytes"
 	"mime/multipart"
@@ -390,6 +391,52 @@ func (repository *handlerTestRepository) DeleteFileVersion(
 	}
 
 	return nil
+}
+
+type handlerTestReadableStorage struct {
+	objects map[string][]byte
+}
+
+func newHandlerTestReadableStorage() *handlerTestReadableStorage {
+	return &handlerTestReadableStorage{
+		objects: make(map[string][]byte),
+	}
+}
+
+func (storage *handlerTestReadableStorage) Upload(
+	ctx context.Context,
+	objectKey string,
+	reader io.Reader,
+	size int64,
+	contentType string,
+) error {
+	content, err := io.ReadAll(reader)
+	if err != nil {
+		return err
+	}
+
+	storage.objects[objectKey] = content
+	return nil
+}
+
+func (storage *handlerTestReadableStorage) Delete(
+	ctx context.Context,
+	objectKey string,
+) error {
+	delete(storage.objects, objectKey)
+	return nil
+}
+
+func (storage *handlerTestReadableStorage) Open(
+	ctx context.Context,
+	objectKey string,
+) (io.ReadCloser, error) {
+	content, exists := storage.objects[objectKey]
+	if !exists {
+		return nil, errors.New("object not found")
+	}
+
+	return io.NopCloser(bytes.NewReader(content)), nil
 }
 
 func TestCreateFolderSuccessfully(t *testing.T) {
@@ -2200,5 +2247,366 @@ func TestRenameFileThroughHTTPRejectsInvalidName(t *testing.T) {
 
 	if repository.files[fileID].Name != "originalni-fajl.pdf" {
 		t.Error("file name changed despite invalid input")
+	}
+}
+
+func setupReadableFileTest(
+	t *testing.T,
+	contentType string,
+	content []byte,
+) (*Handler, string, bson.ObjectID, *handlerTestRepository) {
+	t.Helper()
+
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate test key: %v", err)
+	}
+
+	userID := bson.NewObjectID()
+
+	token, err := platform.SignToken(
+		privateKey,
+		userID.Hex(),
+		"user",
+		time.Hour,
+	)
+	if err != nil {
+		t.Fatalf("sign test token: %v", err)
+	}
+
+	repository := newHandlerTestRepository()
+	storage := newHandlerTestReadableStorage()
+
+	fileID := bson.NewObjectID()
+	objectKey := "test/" + fileID.Hex()
+	now := time.Now().UTC()
+
+	file := &File{
+		ID:             fileID,
+		OwnerID:        userID,
+		Name:           "test-file",
+		CurrentVersion: 1,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+
+	version := &FileVersion{
+		ID:            bson.NewObjectID(),
+		FileID:        fileID,
+		VersionNumber: 1,
+		ObjectKey:     objectKey,
+		SizeBytes:     int64(len(content)),
+		ContentType:   contentType,
+		CreatedAt:     now,
+	}
+
+	repository.files[fileID] = file
+	repository.fileVersions[version.ID] = version
+	storage.objects[objectKey] = content
+
+	service := NewServiceWithDependencies(
+		repository,
+		storage,
+		newFakeQuotaManager(),
+	)
+
+	handler := NewHandler(service, publicKey)
+
+	return handler, token, fileID, repository
+}
+
+func TestDownloadFileSuccessfully(t *testing.T) {
+	content := []byte("Sadrzaj test dokumenta")
+
+	handler, token, fileID, _ := setupReadableFileTest(
+		t,
+		"text/plain",
+		content,
+	)
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/files/"+fileID.Hex()+"/download",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer "+token)
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			response.Code,
+			response.Body.String(),
+		)
+	}
+
+	if !bytes.Equal(response.Body.Bytes(), content) {
+		t.Error("downloaded content does not match original content")
+	}
+
+	if !strings.HasPrefix(
+		response.Header().Get("Content-Disposition"),
+		"attachment",
+	) {
+		t.Error("expected attachment Content-Disposition")
+	}
+
+	if response.Header().Get("Content-Type") != "text/plain" {
+		t.Errorf(
+			"unexpected Content-Type: %s",
+			response.Header().Get("Content-Type"),
+		)
+	}
+
+	if response.Header().Get("X-File-Version") != "1" {
+		t.Error("expected file version metadata")
+	}
+
+	if response.Header().Get("X-File-ID") != fileID.Hex() {
+		t.Error("expected file ID metadata")
+	}
+}
+
+func TestPreviewTextFileSuccessfully(t *testing.T) {
+	content := []byte("Tekst koji treba prikazati u browseru")
+
+	handler, token, fileID, _ := setupReadableFileTest(
+		t,
+		"text/plain",
+		content,
+	)
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/files/"+fileID.Hex()+"/preview",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer "+token)
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			response.Code,
+			response.Body.String(),
+		)
+	}
+
+	if !bytes.Equal(response.Body.Bytes(), content) {
+		t.Error("preview content does not match original content")
+	}
+
+	if !strings.HasPrefix(
+		response.Header().Get("Content-Disposition"),
+		"inline",
+	) {
+		t.Error("expected inline Content-Disposition")
+	}
+}
+
+func TestPreviewImageFileSuccessfully(t *testing.T) {
+	content := []byte{
+		0x89, 0x50, 0x4E, 0x47,
+		0x0D, 0x0A, 0x1A, 0x0A,
+	}
+
+	handler, token, fileID, _ := setupReadableFileTest(
+		t,
+		"image/png",
+		content,
+	)
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/files/"+fileID.Hex()+"/preview",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer "+token)
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			response.Code,
+			response.Body.String(),
+		)
+	}
+
+	if response.Header().Get("Content-Type") != "image/png" {
+		t.Errorf(
+			"expected image/png, got %s",
+			response.Header().Get("Content-Type"),
+		)
+	}
+
+	if !bytes.Equal(response.Body.Bytes(), content) {
+		t.Error("image preview content does not match original content")
+	}
+}
+
+func TestDownloadFileWithoutAuthorization(t *testing.T) {
+	handler := NewHandler(nil, nil)
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/files/"+bson.NewObjectID().Hex()+"/download",
+		nil,
+	)
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected status %d, got %d",
+			http.StatusUnauthorized,
+			response.Code,
+		)
+	}
+}
+
+func TestDownloadAnotherUsersFile(t *testing.T) {
+	handler, token, fileID, repository := setupReadableFileTest(
+		t,
+		"text/plain",
+		[]byte("privatan sadrzaj"),
+	)
+
+	anotherUserID := bson.NewObjectID()
+	repository.files[fileID].OwnerID = anotherUserID
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/files/"+fileID.Hex()+"/download",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer "+token)
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusNotFound {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusNotFound,
+			response.Code,
+			response.Body.String(),
+		)
+	}
+}
+
+func TestPreviewUnsupportedFileType(t *testing.T) {
+	handler, token, fileID, _ := setupReadableFileTest(
+		t,
+		"application/pdf",
+		[]byte("PDF content"),
+	)
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/files/"+fileID.Hex()+"/preview",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer "+token)
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusUnsupportedMediaType,
+			response.Code,
+			response.Body.String(),
+		)
+	}
+}
+
+func TestPreviewFileWithoutAuthorization(t *testing.T) {
+	handler, _, fileID, _ := setupReadableFileTest(
+		t,
+		"text/plain",
+		[]byte("Preview authorization test."),
+	)
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/files/"+fileID.Hex()+"/preview",
+		nil,
+	)
+	recorder := httptest.NewRecorder()
+
+	mux.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected status %d, got %d",
+			http.StatusUnauthorized,
+			recorder.Code,
+		)
+	}
+}
+
+func TestPreviewAnotherUsersFile(t *testing.T) {
+	handler, token, fileID, repository := setupReadableFileTest(
+		t,
+		"text/plain",
+		[]byte("Another user's file."),
+	)
+
+	// Promenimo vlasnika datoteke tako da tokenizovani korisnik
+	// više nije njen vlasnik.
+	repository.files[fileID].OwnerID = bson.NewObjectID()
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/files/"+fileID.Hex()+"/preview",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer "+token)
+
+	recorder := httptest.NewRecorder()
+
+	mux.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf(
+			"expected status %d, got %d",
+			http.StatusNotFound,
+			recorder.Code,
+		)
 	}
 }

@@ -113,6 +113,13 @@ type ObjectStorage interface {
 	Delete(ctx context.Context, objectKey string) error
 }
 
+type ObjectReader interface {
+	Open(
+		ctx context.Context,
+		objectKey string,
+	) (io.ReadCloser, error)
+}
+
 type Service struct {
 	repository   FolderRepository
 	objectStore  ObjectStorage
@@ -931,4 +938,59 @@ func (service *Service) UploadFileVersion(
 	}
 
 	return file, nil
+}
+
+func (service *Service) OpenFile(
+	ctx context.Context,
+	ownerID bson.ObjectID,
+	fileID bson.ObjectID,
+) (*File, *FileVersion, io.ReadCloser, error) {
+	if service.objectStore == nil {
+		return nil, nil, nil, errors.New("object storage is not configured")
+	}
+
+	objectReader, ok := service.objectStore.(ObjectReader)
+	if !ok {
+		return nil, nil, nil, errors.New("object storage does not support reading")
+	}
+
+	if ownerID.IsZero() || fileID.IsZero() {
+		return nil, nil, nil, ErrFileNotFound
+	}
+
+	file, err := service.repository.FindFileByID(
+		ctx,
+		fileID,
+		ownerID,
+	)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, nil, nil, ErrFileNotFound
+		}
+
+		return nil, nil, nil, fmt.Errorf("find file: %w", err)
+	}
+
+	version, err := service.repository.FindLatestFileVersion(
+		ctx,
+		fileID,
+	)
+	if err != nil {
+		if errors.Is(err, mongo.ErrNoDocuments) {
+			return nil, nil, nil, ErrFileNotFound
+		}
+
+		return nil, nil, nil, fmt.Errorf("find latest file version: %w", err)
+	}
+
+	if version.VersionNumber != file.CurrentVersion {
+		return nil, nil, nil, errors.New("file version metadata is inconsistent")
+	}
+
+	content, err := objectReader.Open(ctx, version.ObjectKey)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("open file content: %w", err)
+	}
+
+	return file, version, content, nil
 }

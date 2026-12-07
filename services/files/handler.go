@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mime"
 	"net/http"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"crypto/ed25519"
@@ -48,6 +50,8 @@ func (handler *Handler) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /files/{fileId}", handler.renameFile)
 	mux.HandleFunc("POST /files", handler.uploadFile)
 	mux.HandleFunc("POST /files/{fileId}/versions", handler.uploadFileVersion)
+	mux.HandleFunc("GET /files/{fileId}/download", handler.downloadFile)
+	mux.HandleFunc("GET /files/{fileId}/preview", handler.previewFile)
 }
 
 func (handler *Handler) createFolder(
@@ -610,4 +614,113 @@ func (handler *Handler) uploadFileVersion(
 	file.SHA256 = actualHash
 	w.Header().Set("X-File-SHA256", actualHash)
 	platform.WriteJSON(w, http.StatusCreated, file)
+}
+
+func (handler *Handler) downloadFile(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	handler.serveFile(w, r, false)
+}
+
+func (handler *Handler) previewFile(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	handler.serveFile(w, r, true)
+}
+
+func (handler *Handler) serveFile(
+	w http.ResponseWriter,
+	r *http.Request,
+	preview bool,
+) {
+	ownerID, err := handler.authenticate(r)
+	if err != nil {
+		platform.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	fileID, err := bson.ObjectIDFromHex(r.PathValue("fileId"))
+	if err != nil {
+		platform.WriteError(w, http.StatusBadRequest, "invalid file ID")
+		return
+	}
+
+	file, version, content, err := handler.service.OpenFile(
+		r.Context(),
+		ownerID,
+		fileID,
+	)
+	if err != nil {
+		if errors.Is(err, ErrFileNotFound) {
+			platform.WriteError(w, http.StatusNotFound, "file not found")
+			return
+		}
+
+		platform.WriteError(w, http.StatusInternalServerError, "could not open file")
+		return
+	}
+	defer content.Close()
+
+	if preview && !isPreviewableContentType(version.ContentType) {
+		platform.WriteError(w, http.StatusUnsupportedMediaType, "file type cannot be previewed")
+		return
+	}
+
+	disposition := "attachment"
+	if preview {
+		disposition = "inline"
+	}
+
+	contentDisposition := mime.FormatMediaType(
+		disposition,
+		map[string]string{"filename": file.Name},
+	)
+	if contentDisposition == "" {
+		contentDisposition = disposition
+	}
+
+	w.Header().Set("Content-Disposition", contentDisposition)
+	w.Header().Set("Content-Type", version.ContentType)
+	w.Header().Set("Content-Length", strconv.FormatInt(version.SizeBytes, 10))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-File-ID", file.ID.Hex())
+	w.Header().Set("X-File-Version", strconv.Itoa(version.VersionNumber))
+	w.Header().Set("X-File-Name", file.Name)
+	w.Header().Set("Last-Modified", version.CreatedAt.UTC().Format(http.TimeFormat))
+
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+
+	if _, err := io.Copy(w, content); err != nil {
+		// Response headers are already sent; the connection will be closed.
+		return
+	}
+}
+
+func isPreviewableContentType(contentType string) bool {
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil {
+		return false
+	}
+
+	switch mediaType {
+	case "text/plain",
+		"text/csv",
+		"application/json",
+		"image/jpeg",
+		"image/png",
+		"image/gif",
+		"image/webp",
+		"image/bmp":
+		return true
+	default:
+		return false
+	}
 }
