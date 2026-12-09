@@ -9,7 +9,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
+
+	"github.com/acilerts/cloud-drive/internal/resilience"
 )
 
 type QuotaManager interface {
@@ -22,16 +23,19 @@ type QuotaManager interface {
 type QuotaClient struct {
 	baseURL    string
 	token      string
-	httpClient *http.Client
+	httpClient *resilience.Client
 }
 
 func NewQuotaClient(baseURL string, token string) *QuotaClient {
+	cfg, err := resilience.ConfigFromEnv("users")
+	if err != nil {
+		panic(fmt.Sprintf("invalid resilience configuration: %v", err))
+	}
+
 	return &QuotaClient{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		token:   token,
-		httpClient: &http.Client{
-			Timeout: 10 * time.Second,
-		},
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		token:      token,
+		httpClient: resilience.New(cfg),
 	}
 }
 
