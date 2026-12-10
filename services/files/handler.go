@@ -46,6 +46,7 @@ func (handler *Handler) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /folders", handler.createFolder)
 	mux.HandleFunc("GET /folders", handler.listFolders)
 	mux.HandleFunc("GET /folders/contents", handler.listFolderContents)
+	mux.HandleFunc("GET /search", handler.search)
 	mux.HandleFunc("PATCH /folders/{folderId}", handler.renameFolder)
 	mux.HandleFunc("PATCH /files/{fileId}", handler.renameFile)
 	mux.HandleFunc("POST /files", handler.uploadFile)
@@ -235,6 +236,41 @@ func (handler *Handler) listFolderContents(
 	}
 
 	platform.WriteJSON(w, http.StatusOK, contents)
+}
+
+func (handler *Handler) search(w http.ResponseWriter, r *http.Request) {
+	ownerID, err := handler.authenticate(r)
+	if err != nil {
+		platform.WriteError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	query := r.URL.Query().Get("q")
+
+	results, err := handler.service.Search(
+		r.Context(),
+		ownerID,
+		query,
+	)
+	if err != nil {
+		if err == ErrInvalidSearchQuery {
+			platform.WriteError(
+				w,
+				http.StatusBadRequest,
+				"invalid search query",
+			)
+			return
+		}
+
+		platform.WriteError(
+			w,
+			http.StatusInternalServerError,
+			"could not search content",
+		)
+		return
+	}
+
+	platform.WriteJSON(w, http.StatusOK, results)
 }
 
 func (handler *Handler) renameFolder(

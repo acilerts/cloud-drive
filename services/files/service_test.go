@@ -76,6 +76,50 @@ func (repository *fakeFolderRepository) FindFiles(
 	return files, nil
 }
 
+func (repository *fakeFolderRepository) SearchFolders(
+	ctx context.Context,
+	ownerID bson.ObjectID,
+	query string,
+) ([]Folder, error) {
+	var folders []Folder
+
+	query = strings.ToLower(query)
+
+	for _, folder := range repository.folders {
+		if folder.OwnerID != ownerID {
+			continue
+		}
+
+		if strings.Contains(strings.ToLower(folder.Name), query) {
+			folders = append(folders, *folder)
+		}
+	}
+
+	return folders, nil
+}
+
+func (repository *fakeFolderRepository) SearchFiles(
+	ctx context.Context,
+	ownerID bson.ObjectID,
+	query string,
+) ([]File, error) {
+	var files []File
+
+	query = strings.ToLower(query)
+
+	for _, file := range repository.files {
+		if file.OwnerID != ownerID {
+			continue
+		}
+
+		if strings.Contains(strings.ToLower(file.Name), query) {
+			files = append(files, *file)
+		}
+	}
+
+	return files, nil
+}
+
 func (repository *fakeFolderRepository) RenameFolder(
 	ctx context.Context,
 	folderID bson.ObjectID,
@@ -2812,5 +2856,106 @@ func TestRenameFileRejectsInvalidName(t *testing.T) {
 				)
 			}
 		})
+	}
+}
+
+func TestSearchFindsFoldersAndFiles(t *testing.T) {
+	repository := newFakeFolderRepository()
+	service := NewService(repository)
+
+	ownerID := bson.NewObjectID()
+
+	folder := &Folder{
+		ID:      bson.NewObjectID(),
+		OwnerID: ownerID,
+		Name:    "Project Documents",
+	}
+
+	file := &File{
+		ID:      bson.NewObjectID(),
+		OwnerID: ownerID,
+		Name:    "project-report.pdf",
+	}
+
+	repository.folders[folder.ID] = folder
+	repository.files[file.ID] = file
+
+	results, err := service.Search(
+		context.Background(),
+		ownerID,
+		"project",
+	)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if len(results.Folders) != 1 {
+		t.Fatalf("expected 1 folder, got %d", len(results.Folders))
+	}
+
+	if results.Folders[0].ID != folder.ID {
+		t.Error("returned incorrect folder")
+	}
+
+	if len(results.Files) != 1 {
+		t.Fatalf("expected 1 file, got %d", len(results.Files))
+	}
+
+	if results.Files[0].ID != file.ID {
+		t.Error("returned incorrect file")
+	}
+}
+
+func TestSearchIsCaseInsensitive(t *testing.T) {
+	repository := newFakeFolderRepository()
+	service := NewService(repository)
+
+	ownerID := bson.NewObjectID()
+
+	folder := &Folder{
+		ID:      bson.NewObjectID(),
+		OwnerID: ownerID,
+		Name:    "Documents",
+	}
+
+	repository.folders[folder.ID] = folder
+
+	results, err := service.Search(
+		context.Background(),
+		ownerID,
+		"DOCUMENTS",
+	)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if len(results.Folders) != 1 {
+		t.Fatalf("expected 1 folder, got %d", len(results.Folders))
+	}
+}
+
+func TestSearchRejectsEmptyQuery(t *testing.T) {
+	repository := newFakeFolderRepository()
+	service := NewService(repository)
+
+	ownerID := bson.NewObjectID()
+
+	results, err := service.Search(
+		context.Background(),
+		ownerID,
+		"   ",
+	)
+
+	if results != nil {
+		t.Error("expected nil results for empty query")
+	}
+
+	if !errors.Is(err, ErrInvalidSearchQuery) {
+		t.Errorf(
+			"expected ErrInvalidSearchQuery, got %v",
+			err,
+		)
 	}
 }
