@@ -245,6 +245,50 @@ func (repository *handlerTestRepository) FindFiles(
 	return files, nil
 }
 
+func (repository *handlerTestRepository) SearchFolders(
+	ctx context.Context,
+	ownerID bson.ObjectID,
+	query string,
+) ([]Folder, error) {
+	var folders []Folder
+
+	query = strings.ToLower(query)
+
+	for _, folder := range repository.folders {
+		if folder.OwnerID != ownerID {
+			continue
+		}
+
+		if strings.Contains(strings.ToLower(folder.Name), query) {
+			folders = append(folders, *folder)
+		}
+	}
+
+	return folders, nil
+}
+
+func (repository *handlerTestRepository) SearchFiles(
+	ctx context.Context,
+	ownerID bson.ObjectID,
+	query string,
+) ([]File, error) {
+	var files []File
+
+	query = strings.ToLower(query)
+
+	for _, file := range repository.files {
+		if file.OwnerID != ownerID {
+			continue
+		}
+
+		if strings.Contains(strings.ToLower(file.Name), query) {
+			files = append(files, *file)
+		}
+	}
+
+	return files, nil
+}
+
 func (repository *handlerTestRepository) RenameFolder(
 	ctx context.Context,
 	folderID bson.ObjectID,
@@ -2608,5 +2652,243 @@ func TestPreviewAnotherUsersFile(t *testing.T) {
 			http.StatusNotFound,
 			recorder.Code,
 		)
+	}
+}
+
+func TestSearchThroughHTTPSuccessfully(t *testing.T) {
+	publicKey, privateKey, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("generate test key: %v", err)
+	}
+
+	userID := bson.NewObjectID()
+
+	token, err := platform.SignToken(
+		privateKey,
+		userID.Hex(),
+		"user",
+		time.Hour,
+	)
+	if err != nil {
+		t.Fatalf("sign test token: %v", err)
+	}
+
+	repository := newHandlerTestRepository()
+
+	folder := &Folder{
+		ID:        bson.NewObjectID(),
+		OwnerID:   userID,
+		Name:      "Project Documents",
+		CreatedAt: time.Now().UTC(),
+		UpdatedAt: time.Now().UTC(),
+	}
+
+	file := &File{
+		ID:        bson.NewObjectID(),
+		OwnerID:   userID,
+		Name:      "project-report.pdf",
+		CreatedAt: time.Now().UTC(),
+		UpdatedAt: time.Now().UTC(),
+	}
+
+	repository.folders[folder.ID] = folder
+	repository.files[file.ID] = file
+
+	service := NewService(repository)
+	handler := NewHandler(service, publicKey)
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/search?q=project",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer "+token)
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			response.Code,
+			response.Body.String(),
+		)
+	}
+
+	var results SearchResults
+
+	if err := json.NewDecoder(response.Body).Decode(&results); err != nil {
+		t.Fatalf("decode search results: %v", err)
+	}
+
+	if len(results.Folders) != 1 {
+		t.Fatalf("expected 1 folder, got %d", len(results.Folders))
+	}
+
+	if results.Folders[0].ID != folder.ID {
+		t.Error("returned incorrect folder")
+	}
+
+	if len(results.Files) != 1 {
+		t.Fatalf("expected 1 file, got %d", len(results.Files))
+	}
+
+	if results.Files[0].ID != file.ID {
+		t.Error("returned incorrect file")
+	}
+}
+
+func TestSearchRejectsUnauthenticatedUser(t *testing.T) {
+	handler, _ := createTestHandler(t)
+
+	repository := newHandlerTestRepository()
+	handler.service = NewService(repository)
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/search?q=project",
+		nil,
+	)
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusUnauthorized {
+		t.Fatalf(
+			"expected status %d, got %d",
+			http.StatusUnauthorized,
+			response.Code,
+		)
+	}
+}
+
+func TestSearchHandlerRejectsEmptyQuery(t *testing.T) {
+	handler, token := createTestHandler(t)
+
+	repository := newHandlerTestRepository()
+	handler.service = NewService(repository)
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/search?q=%20%20",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer "+token)
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusBadRequest,
+			response.Code,
+			response.Body.String(),
+		)
+	}
+}
+
+func TestSearchDoesNotReturnAnotherUsersContent(t *testing.T) {
+	handler, token := createTestHandler(t)
+
+	claims, err := platform.VerifyToken(
+		handler.publicKey,
+		token,
+	)
+	if err != nil {
+		t.Fatalf("verify test token: %v", err)
+	}
+
+	userID, err := bson.ObjectIDFromHex(claims.Subject)
+	if err != nil {
+		t.Fatalf("parse user ID: %v", err)
+	}
+
+	anotherUserID := bson.NewObjectID()
+
+	repository := newHandlerTestRepository()
+
+	ownFolder := &Folder{
+		ID:      bson.NewObjectID(),
+		OwnerID: userID,
+		Name:    "Project Documents",
+	}
+
+	anotherUsersFolder := &Folder{
+		ID:      bson.NewObjectID(),
+		OwnerID: anotherUserID,
+		Name:    "Project Private",
+	}
+
+	ownFile := &File{
+		ID:      bson.NewObjectID(),
+		OwnerID: userID,
+		Name:    "project-report.pdf",
+	}
+
+	anotherUsersFile := &File{
+		ID:      bson.NewObjectID(),
+		OwnerID: anotherUserID,
+		Name:    "project-secret.pdf",
+	}
+
+	repository.folders[ownFolder.ID] = ownFolder
+	repository.folders[anotherUsersFolder.ID] = anotherUsersFolder
+	repository.files[ownFile.ID] = ownFile
+	repository.files[anotherUsersFile.ID] = anotherUsersFile
+
+	handler.service = NewService(repository)
+
+	mux := http.NewServeMux()
+	handler.Routes(mux)
+
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/search?q=project",
+		nil,
+	)
+	request.Header.Set("Authorization", "Bearer "+token)
+
+	response := httptest.NewRecorder()
+	mux.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf(
+			"expected status %d, got %d: %s",
+			http.StatusOK,
+			response.Code,
+			response.Body.String(),
+		)
+	}
+
+	var results SearchResults
+	if err := json.NewDecoder(response.Body).Decode(&results); err != nil {
+		t.Fatalf("decode search results: %v", err)
+	}
+
+	if len(results.Folders) != 1 {
+		t.Fatalf("expected 1 folder, got %d", len(results.Folders))
+	}
+
+	if results.Folders[0].ID != ownFolder.ID {
+		t.Error("search returned another user's folder")
+	}
+
+	if len(results.Files) != 1 {
+		t.Fatalf("expected 1 file, got %d", len(results.Files))
+	}
+
+	if results.Files[0].ID != ownFile.ID {
+		t.Error("search returned another user's file")
 	}
 }

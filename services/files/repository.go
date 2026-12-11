@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -142,6 +143,44 @@ func (repository *Repository) FindFolders(
 
 	if err := cursor.All(ctx, &folders); err != nil {
 		return nil, fmt.Errorf("decode folders: %w", err)
+	}
+
+	if folders == nil {
+		folders = []Folder{}
+	}
+
+	return folders, nil
+}
+
+func (repository *Repository) SearchFolders(
+	ctx context.Context,
+	ownerID bson.ObjectID,
+	query string,
+) ([]Folder, error) {
+	filter := bson.M{
+		"ownerId": ownerID,
+		"name": bson.M{
+			"$regex":   regexp.QuoteMeta(query),
+			"$options": "i",
+		},
+	}
+
+	cursor, err := repository.folders.Find(
+		ctx,
+		filter,
+		options.Find().SetSort(bson.D{
+			{Key: "name", Value: 1},
+		}),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("search folders: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	var folders []Folder
+
+	if err := cursor.All(ctx, &folders); err != nil {
+		return nil, fmt.Errorf("decode searched folders: %w", err)
 	}
 
 	if folders == nil {
@@ -368,6 +407,44 @@ func (repository *Repository) FindFiles(
 
 	if err := cursor.All(ctx, &files); err != nil {
 		return nil, fmt.Errorf("decode files: %w", err)
+	}
+
+	if files == nil {
+		files = []File{}
+	}
+
+	return files, nil
+}
+
+func (repository *Repository) SearchFiles(
+	ctx context.Context,
+	ownerID bson.ObjectID,
+	query string,
+) ([]File, error) {
+	filter := bson.M{
+		"ownerId": ownerID,
+		"name": bson.M{
+			"$regex":   regexp.QuoteMeta(query),
+			"$options": "i",
+		},
+	}
+
+	cursor, err := repository.files.Find(
+		ctx,
+		filter,
+		options.Find().SetSort(bson.D{
+			{Key: "name", Value: 1},
+		}),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("search files: %w", err)
+	}
+	defer cursor.Close(ctx)
+
+	var files []File
+
+	if err := cursor.All(ctx, &files); err != nil {
+		return nil, fmt.Errorf("decode searched files: %w", err)
 	}
 
 	if files == nil {

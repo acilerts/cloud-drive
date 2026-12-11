@@ -13,12 +13,13 @@ import (
 )
 
 var (
-	ErrInvalidFolderName = errors.New("invalid folder name")
-	ErrParentNotFound    = errors.New("parent folder not found")
-	ErrInvalidFileName   = errors.New("invalid file name")
-	ErrInvalidFileSize   = errors.New("invalid file size")
-	ErrInvalidObjectKey  = errors.New("invalid object key")
-	ErrFileNotFound      = errors.New("file not found")
+	ErrInvalidFolderName  = errors.New("invalid folder name")
+	ErrParentNotFound     = errors.New("parent folder not found")
+	ErrInvalidFileName    = errors.New("invalid file name")
+	ErrInvalidFileSize    = errors.New("invalid file size")
+	ErrInvalidObjectKey   = errors.New("invalid object key")
+	ErrFileNotFound       = errors.New("file not found")
+	ErrInvalidSearchQuery = errors.New("invalid search query")
 )
 
 type FolderRepository interface {
@@ -40,6 +41,18 @@ type FolderRepository interface {
 		ctx context.Context,
 		ownerID bson.ObjectID,
 		parentID *bson.ObjectID,
+	) ([]File, error)
+
+	SearchFolders(
+		ctx context.Context,
+		ownerID bson.ObjectID,
+		query string,
+	) ([]Folder, error)
+
+	SearchFiles(
+		ctx context.Context,
+		ownerID bson.ObjectID,
+		query string,
 	) ([]File, error)
 
 	RenameFolder(
@@ -127,6 +140,11 @@ type Service struct {
 }
 
 type FolderContents struct {
+	Folders []Folder `json:"folders"`
+	Files   []File   `json:"files"`
+}
+
+type SearchResults struct {
 	Folders []Folder `json:"folders"`
 	Files   []File   `json:"files"`
 }
@@ -280,6 +298,53 @@ func (service *Service) ListFolderContents(
 	}
 
 	return &FolderContents{
+		Folders: folders,
+		Files:   files,
+	}, nil
+}
+
+func (service *Service) Search(
+	ctx context.Context,
+	ownerID bson.ObjectID,
+	query string,
+) (*SearchResults, error) {
+	query = strings.TrimSpace(query)
+
+	if ownerID.IsZero() {
+		return nil, errors.New("invalid search owner")
+	}
+
+	if query == "" {
+		return nil, ErrInvalidSearchQuery
+	}
+
+	folders, err := service.repository.SearchFolders(
+		ctx,
+		ownerID,
+		query,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("search folders: %w", err)
+	}
+
+	files, err := service.repository.SearchFiles(
+		ctx,
+		ownerID,
+		query,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("search files: %w", err)
+	}
+
+	if folders == nil {
+		folders = []Folder{}
+	}
+
+	if files == nil {
+		files = []File{}
+	}
+
+	return &SearchResults{
 		Folders: folders,
 		Files:   files,
 	}, nil
