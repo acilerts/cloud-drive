@@ -84,7 +84,7 @@ func run(logger *slog.Logger) error {
 	serverErr := make(chan error, 1)
 	go func() {
 		logger.Info("notifications service listening", "port", port)
-		serverErr <- srv.ListenAndServe()
+		serverErr <- platform.ListenAndServe(srv)
 	}()
 
 	select {

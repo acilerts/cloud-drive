@@ -1,0 +1,36 @@
+services:
+  users:
+    environment:
+      TLS_CERT_FILE: /run/certs/users.pem
+      TLS_KEY_FILE: /run/certs/users-key.pem
+    volumes:
+      - ./certs/users.pem:/run/certs/users.pem:ro
+      - ./certs/users-key.pem:/run/certs/users-key.pem:ro
+
+  files:
+    environment:
+      TLS_CERT_FILE: /run/certs/files.pem
+      TLS_KEY_FILE: /run/certs/files-key.pem
+      TLS_CA_FILE: /run/certs/ca.pem
+      USERS_SERVICE_URL: https://users:${USERS_PORT}
+    volumes:
+      - ./certs/files.pem:/run/certs/files.pem:ro
+      - ./certs/files-key.pem:/run/certs/files-key.pem:ro
+      - ./certs/ca.pem:/run/certs/ca.pem:ro
+
+  notifications:
+    environment:
+      TLS_CERT_FILE: /run/certs/notifications.pem
+      TLS_KEY_FILE: /run/certs/notifications-key.pem
+    volumes:
+      - ./certs/notifications.pem:/run/certs/notifications.pem:ro
+      - ./certs/notifications-key.pem:/run/certs/notifications-key.pem:ro
+
+  # gateway:
+  #   environment:
+  #     TLS_CA_FILE: /run/certs/ca.pem
+  #     USERS_SERVICE_URL: https://users:${USERS_PORT}
+  #     FILES_SERVICE_URL: https://files:${FILES_PORT}
+  #     NOTIFICATIONS_SERVICE_URL: https://notifications:${NOTIFICATIONS_PORT:-8084}
+  #   volumes:
+  #     - ./certs/ca.pem:/run/certs/ca.pem:ro
