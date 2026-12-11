@@ -154,7 +154,7 @@ func run(logger *slog.Logger) error {
 
 	go func() {
 		logger.Info("files service listening", "port", port)
-		serverError <- server.ListenAndServe()
+		serverError <- platform.ListenAndServe(server)
 	}()
 
 	select {

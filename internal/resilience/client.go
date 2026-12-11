@@ -58,6 +58,9 @@ func ConfigFromEnv(name string) (Config, error) {
 	if cfg.OpenTimeout, err = platform.Duration("BREAKER_OPEN_TIMEOUT", "10s"); err != nil {
 		return Config{}, err
 	}
+	if cfg.TLSConfig, err = platform.ClientTLSFromEnv(); err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
