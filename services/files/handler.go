@@ -291,6 +291,8 @@ func (handler *Handler) renameFolder(
 
 	var request renameRequest
 
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 
@@ -345,6 +347,7 @@ func (handler *Handler) renameFile(
 
 	var request renameRequest
 
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 
@@ -503,6 +506,9 @@ func (handler *Handler) uploadFile(
 		contentType,
 	)
 	if err != nil {
+		if writeIfUnavailable(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, ErrInvalidFileName):
 			platform.WriteError(w, http.StatusBadRequest, "invalid file name")
@@ -633,6 +639,9 @@ func (handler *Handler) uploadFileVersion(
 		contentType,
 	)
 	if err != nil {
+		if writeIfUnavailable(w, err) {
+			return
+		}
 		switch {
 		case errors.Is(err, ErrFileNotFound):
 			platform.WriteError(w, http.StatusNotFound, "file not found")

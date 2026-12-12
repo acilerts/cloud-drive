@@ -144,9 +144,14 @@ func run(logger *slog.Logger) error {
 
 	handler.Routes(mux)
 
+	requestTimeout, err := platform.Duration("REQUEST_TIMEOUT", "5m")
+	if err != nil {
+		return err
+	}
+
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           mux,
+		Handler:           platform.Timeout(requestTimeout, logger, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

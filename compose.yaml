@@ -62,6 +62,9 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
       QUOTA_MAX_BYTES: ${QUOTA_MAX_BYTES:-}
+      REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-}
+      RESERVATION_TTL: ${RESERVATION_TTL:-}
+      RESERVATION_SWEEP_INTERVAL: ${RESERVATION_SWEEP_INTERVAL:-}
     volumes:
       - ./keys/jwt_private.pem:/run/secrets/jwt_private.pem:ro
     ports:
@@ -89,6 +92,9 @@ services:
       MINIO_BUCKET: ${MINIO_BUCKET:-cloud-drive}
       USERS_SERVICE_URL: http://users:${USERS_PORT}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
+      HTTP_MAX_ATTEMPTS: ${HTTP_MAX_ATTEMPTS:-}
+      HTTP_RETRY_BASE_DELAY: ${HTTP_RETRY_BASE_DELAY:-}
+      REQUEST_TIMEOUT: ${FILES_REQUEST_TIMEOUT:-5m}
     volumes:
       - ./keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
     ports:
@@ -150,6 +156,7 @@ services:
       CASSANDRA_KEYSPACE: ${CASSANDRA_KEYSPACE:-cloud_drive_notifications}
       JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_public.pem
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
+      REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-}
     volumes:
       - ./keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
     ports:

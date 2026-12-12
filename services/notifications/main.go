@@ -75,9 +75,14 @@ func run(logger *slog.Logger) error {
 	mux.HandleFunc("GET /health", platform.HealthHandler("notifications", store.Ping))
 	app.Routes(mux)
 
+	requestTimeout, err := platform.Duration("REQUEST_TIMEOUT", "30s")
+	if err != nil {
+		return err
+	}
+
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           mux,
+		Handler:           platform.Timeout(requestTimeout, logger, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

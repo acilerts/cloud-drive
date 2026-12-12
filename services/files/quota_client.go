@@ -197,6 +197,8 @@ func (client *QuotaClient) reservationAction(
 		return fmt.Errorf("invalid quota reservation parameters")
 	}
 
+	ctx = resilience.Idempotent(ctx)
+
 	path := fmt.Sprintf(
 		"/internal/users/%s/quota/reservations/%s/%s",
 		url.PathEscape(userID),
