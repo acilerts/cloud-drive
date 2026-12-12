@@ -19,6 +19,7 @@ func quietConfig() Config {
 		RequestTimeout:   500 * time.Millisecond,
 		FailureThreshold: 3,
 		OpenTimeout:      time.Hour,
+		MaxAttempts:      1,
 		Logger:           slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
 }

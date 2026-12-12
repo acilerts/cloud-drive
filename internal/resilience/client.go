@@ -29,6 +29,9 @@ type Config struct {
 	MaxIdleConnsPerHost   int
 	FailureThreshold      int
 	OpenTimeout           time.Duration
+	MaxAttempts           int
+	RetryBaseDelay        time.Duration
+	RetryMaxDelay         time.Duration
 	TLSConfig             *tls.Config
 	Logger                *slog.Logger
 }
@@ -43,6 +46,9 @@ func DefaultConfig(name string) Config {
 		MaxIdleConnsPerHost: 10,
 		FailureThreshold:    5,
 		OpenTimeout:         10 * time.Second,
+		MaxAttempts:         3,
+		RetryBaseDelay:      100 * time.Millisecond,
+		RetryMaxDelay:       time.Second,
 	}
 }
 
@@ -56,6 +62,12 @@ func ConfigFromEnv(name string) (Config, error) {
 		return Config{}, err
 	}
 	if cfg.OpenTimeout, err = platform.Duration("BREAKER_OPEN_TIMEOUT", "10s"); err != nil {
+		return Config{}, err
+	}
+	if cfg.MaxAttempts, err = platform.Int("HTTP_MAX_ATTEMPTS", 3); err != nil {
+		return Config{}, err
+	}
+	if cfg.RetryBaseDelay, err = platform.Duration("HTTP_RETRY_BASE_DELAY", "100ms"); err != nil {
 		return Config{}, err
 	}
 	if cfg.TLSConfig, err = platform.ClientTLSFromEnv(); err != nil {
@@ -99,6 +111,15 @@ func New(cfg Config) *Client {
 	if cfg.OpenTimeout <= 0 {
 		cfg.OpenTimeout = def.OpenTimeout
 	}
+	if cfg.MaxAttempts <= 0 {
+		cfg.MaxAttempts = def.MaxAttempts
+	}
+	if cfg.RetryBaseDelay <= 0 {
+		cfg.RetryBaseDelay = def.RetryBaseDelay
+	}
+	if cfg.RetryMaxDelay <= 0 {
+		cfg.RetryMaxDelay = def.RetryMaxDelay
+	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
@@ -125,8 +146,35 @@ func New(cfg Config) *Client {
 		}),
 	}
 }
-
 func (c *Client) Do(req *http.Request) (*http.Response, error) {
+	maxAttempts := 1
+	if isIdempotent(req) && bodyReplayable(req) {
+		maxAttempts = c.cfg.MaxAttempts
+	}
+
+	for attempt := 1; ; attempt++ {
+		attemptReq, err := requestForAttempt(req, attempt)
+		if err != nil {
+			return nil, err
+		}
+		resp, err := c.once(attemptReq)
+		if attempt >= maxAttempts || !shouldRetry(resp, err) {
+			return resp, err
+		}
+
+		delay := backoff(attempt, c.cfg.RetryBaseDelay, c.cfg.RetryMaxDelay)
+		c.cfg.Logger.Warn("retrying request", "service", c.cfg.Name,
+			"attempt", attempt, "of", maxAttempts, "delay", delay.String())
+		if resp != nil {
+			drain(resp)
+		}
+		if err := sleepCtx(req.Context(), delay); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (c *Client) once(req *http.Request) (*http.Response, error) {
 	probe, err := c.breaker.allow()
 	if err != nil {
 		return nil, fmt.Errorf("%w (%s): %w", ErrUnavailable, c.cfg.Name, err)

@@ -184,6 +184,20 @@ func run(logger *slog.Logger) error {
 		}
 	}
 
+	reservationTTL, err := platform.Duration("RESERVATION_TTL", "15m")
+	if err != nil {
+		return err
+	}
+	sweepEvery, err := platform.Duration("RESERVATION_SWEEP_INTERVAL", "1m")
+	if err != nil {
+		return err
+	}
+	requestTimeout, err := platform.Duration("REQUEST_TIMEOUT", "30s")
+	if err != nil {
+		return err
+	}
+	go app.RunReservationReaper(ctx, sweepEvery, reservationTTL)
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", platform.HealthHandler("users", func(ctx context.Context) error {
 		return client.Ping(ctx, readpref.Primary())
@@ -193,7 +207,7 @@ func run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           mux,
+		Handler:           platform.Timeout(requestTimeout, logger, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
