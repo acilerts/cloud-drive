@@ -204,6 +204,7 @@ func run(logger *slog.Logger) error {
 	}))
 	app.Routes(mux)
 	app.QuotaRoutes(mux)
+	app.LookupRoutes(mux)
 
 	srv := &http.Server{
 		Addr:              ":" + port,
