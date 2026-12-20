@@ -34,3 +34,14 @@ services:
   #     NOTIFICATIONS_SERVICE_URL: https://notifications:${NOTIFICATIONS_PORT:-8084}
   #   volumes:
   #     - ./certs/ca.pem:/run/certs/ca.pem:ro
+
+  sharing:
+    environment:
+      TLS_CERT_FILE: /run/certs/sharing.pem
+      TLS_KEY_FILE: /run/certs/sharing-key.pem
+      TLS_CA_FILE: /run/certs/ca.pem
+      USERS_SERVICE_URL: https://users:${USERS_PORT}
+    volumes:
+      - ./certs/sharing.pem:/run/certs/sharing.pem:ro
+      - ./certs/sharing-key.pem:/run/certs/sharing-key.pem:ro
+      - ./certs/ca.pem:/run/certs/ca.pem:ro
