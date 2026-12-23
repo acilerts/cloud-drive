@@ -71,6 +71,10 @@ func run(logger *slog.Logger) error {
 
 	app := &Server{store: store, logger: logger, jwtPub: jwtPub, internalToken: internalToken}
 
+	if err := startConsumer(ctx, logger, store, internalToken); err != nil {
+		return err
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", platform.HealthHandler("notifications", store.Ping))
 	app.Routes(mux)
