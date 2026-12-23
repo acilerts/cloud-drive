@@ -22,9 +22,13 @@ services:
     environment:
       TLS_CERT_FILE: /run/certs/notifications.pem
       TLS_KEY_FILE: /run/certs/notifications-key.pem
+      TLS_CA_FILE: /run/certs/ca.pem
+      USERS_SERVICE_URL: https://users:${USERS_PORT}
+      SHARING_SERVICE_URL: https://sharing:${SHARING_PORT:-8083}
     volumes:
       - ./certs/notifications.pem:/run/certs/notifications.pem:ro
       - ./certs/notifications-key.pem:/run/certs/notifications-key.pem:ro
+      - ./certs/ca.pem:/run/certs/ca.pem:ro
 
   # gateway:
   #   environment:

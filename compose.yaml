@@ -157,6 +157,14 @@ services:
       JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_public.pem
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
       REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-}
+      NATS_URL: nats://nats:4222
+      USERS_SERVICE_URL: http://users:${USERS_PORT}
+      SHARING_SERVICE_URL: http://sharing:${SHARING_PORT:-8083}
+      HTTP_REQUEST_TIMEOUT: ${HTTP_REQUEST_TIMEOUT:-}
+      HTTP_MAX_ATTEMPTS: ${HTTP_MAX_ATTEMPTS:-}
+      HTTP_RETRY_BASE_DELAY: ${HTTP_RETRY_BASE_DELAY:-}
+      BREAKER_FAILURE_THRESHOLD: ${BREAKER_FAILURE_THRESHOLD:-}
+      BREAKER_OPEN_TIMEOUT: ${BREAKER_OPEN_TIMEOUT:-}
     volumes:
       - ./keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
     ports:
