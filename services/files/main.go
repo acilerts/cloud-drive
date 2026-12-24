@@ -19,10 +19,16 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger, closeLog, err := platform.NewLogger("files")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "logger:", err)
+		os.Exit(1)
+	}
+	defer closeLog.Close()
 
 	if err := run(logger); err != nil {
 		logger.Error("files service stopped", "error", err)
+		closeLog.Close()
 		os.Exit(1)
 	}
 }
@@ -132,6 +138,9 @@ func run(logger *slog.Logger) error {
 
 	service := NewServiceWithDependencies(repository, objectStore, quotaClient)
 	handler := NewHandler(service, publicKey)
+	if err := setupIntegrations(ctx, logger, handler, internalAPIToken); err != nil {
+		return err
+	}
 
 	mux := http.NewServeMux()
 
@@ -151,7 +160,7 @@ func run(logger *slog.Logger) error {
 
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           platform.Timeout(requestTimeout, logger, mux),
+		Handler:           platform.LogOutcomes(logger, publicKey, platform.Recover(logger, platform.Timeout(requestTimeout, logger, mux))),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

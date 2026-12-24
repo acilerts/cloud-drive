@@ -404,22 +404,23 @@ RETURN a.id AS shareId, r.id AS rid, r.name AS name, r.kind AS kind,
 	return out, nil
 }
 
-func (s *Store) HasAccess(ctx context.Context, uid, resourceID string) (allowed, found bool, err error) {
+func (s *Store) HasAccess(ctx context.Context, uid, resourceID string) (allowed, found bool, ownerID string, err error) {
 	res, err := s.read(ctx, `
 MATCH (r:Resource {id: $rid})-[:CHILD_OF*0..64]->(anc:Resource)
 OPTIONAL MATCH (:User {id: $uid})-[d:HAS_ACCESS]->(anc)
 OPTIONAL MATCH (:User {id: $uid})-[:MEMBER_OF]->(:Group)-[g:HAS_ACCESS]->(anc)
 WITH r, count(d) + count(g) AS grants
-RETURN r.ownerId = $uid OR grants > 0 AS allowed`,
+RETURN coalesce(r.ownerId, '') AS ownerId,
+       coalesce(r.ownerId = $uid, false) OR grants > 0 AS allowed`,
 		map[string]any{"rid": resourceID, "uid": uid})
 	if err != nil {
-		return false, false, err
+		return false, false, "", err
 	}
 	if len(res.Records) == 0 {
-		return false, false, nil
+		return false, false, "", nil
 	}
 	a, _ := field(res.Records[0], "allowed").(bool)
-	return a, true, nil
+	return a, true, asString(field(res.Records[0], "ownerId")), nil
 }
 
 func (s *Store) Audience(ctx context.Context, resourceID string) (ownerID string, userIDs []string, err error) {

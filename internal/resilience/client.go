@@ -185,6 +185,9 @@ func (c *Client) once(req *http.Request) (*http.Response, error) {
 	resp, err := c.http.Do(req.WithContext(ctx))
 	if err != nil {
 		cancel()
+		if platform.IsTLSError(err) {
+			c.cfg.Logger.Warn("backend tls connection failed", "service", c.cfg.Name)
+		}
 		if parent.Err() != nil {
 			c.breaker.record(outcomeIgnored, probe)
 			return nil, err

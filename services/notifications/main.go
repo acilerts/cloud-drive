@@ -16,9 +16,16 @@ import (
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	logger, closeLog, err := platform.NewLogger("notifications")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "logger:", err)
+		os.Exit(1)
+	}
+	defer closeLog.Close()
+
 	if err := run(logger); err != nil {
 		logger.Error("notifications service stopped", "error", err)
+		closeLog.Close()
 		os.Exit(1)
 	}
 }
@@ -86,7 +93,7 @@ func run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           platform.Timeout(requestTimeout, logger, mux),
+		Handler:           platform.Recover(logger, platform.Timeout(requestTimeout, logger, mux)),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

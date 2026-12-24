@@ -13,6 +13,7 @@ services:
       TLS_KEY_FILE: /run/certs/files-key.pem
       TLS_CA_FILE: /run/certs/ca.pem
       USERS_SERVICE_URL: https://users:${USERS_PORT}
+      SHARING_SERVICE_URL: https://sharing:${SHARING_PORT:-8083}
     volumes:
       - ./certs/files.pem:/run/certs/files.pem:ro
       - ./certs/files-key.pem:/run/certs/files-key.pem:ro

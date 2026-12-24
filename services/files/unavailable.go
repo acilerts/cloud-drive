@@ -14,6 +14,6 @@ func writeIfUnavailable(w http.ResponseWriter, err error) bool {
 	}
 	w.Header().Set("Retry-After", "10")
 	platform.WriteError(w, http.StatusServiceUnavailable,
-		"storage quota service is temporarily unavailable, try again later")
+		"a required service is temporarily unavailable, try again later")
 	return true
 }
