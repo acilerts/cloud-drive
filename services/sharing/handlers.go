@@ -436,12 +436,12 @@ func (s *Server) handleInternalAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := s.ctx(r)
 	defer cancel()
-	allowed, found, err := s.store.HasAccess(ctx, uid, rid)
+	allowed, found, owner, err := s.store.HasAccess(ctx, uid, rid)
 	if err != nil {
 		s.internalError(w, "access check failed", err)
 		return
 	}
-	platform.WriteJSON(w, http.StatusOK, map[string]bool{"allowed": allowed, "found": found})
+	platform.WriteJSON(w, http.StatusOK, map[string]any{"allowed": allowed, "found": found, "ownerId": owner})
 }
 
 func (s *Server) handleInternalAudience(w http.ResponseWriter, r *http.Request) {

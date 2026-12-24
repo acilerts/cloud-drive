@@ -17,13 +17,15 @@ import (
 )
 
 const (
-	maxUploadSize = 50 << 20 // 50 MiB
-	maxFormMemory = 10 << 20 // 10 MiB
+	maxUploadSize = 50 << 20
+	maxFormMemory = 10 << 20
 )
 
 type Handler struct {
 	service   *Service
 	publicKey ed25519.PublicKey
+	publisher nodePublisher
+	sharing   AccessChecker
 }
 
 func NewHandler(service *Service, publicKey ed25519.PublicKey) *Handler {
@@ -380,7 +382,7 @@ func (handler *Handler) renameFile(
 
 		return
 	}
-
+	handler.emitRenamed(fileID.Hex(), ownerID.Hex(), strings.TrimSpace(request.Name))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -527,6 +529,7 @@ func (handler *Handler) uploadFile(
 	}
 
 	file.SHA256 = actualHash
+	handler.emitNodeCreated(file.ID.Hex(), "file", ownerID.Hex(), parentID, name, fileHeader.Size, contentType)
 	w.Header().Set("X-File-SHA256", actualHash)
 	platform.WriteJSON(w, http.StatusCreated, file)
 }
@@ -692,11 +695,31 @@ func (handler *Handler) serveFile(
 		return
 	}
 
+	fileOwnerID := ownerID
 	file, version, content, err := handler.service.OpenFile(
 		r.Context(),
-		ownerID,
+		fileOwnerID,
 		fileID,
 	)
+	if errors.Is(err, ErrFileNotFound) {
+		sharedOwner, shareErr := handler.resolveSharedOwner(r.Context(), ownerID, fileID)
+		switch {
+		case shareErr == nil:
+			fileOwnerID = sharedOwner
+			file, version, content, err = handler.service.OpenFile(
+				r.Context(),
+				fileOwnerID,
+				fileID,
+			)
+		case errors.Is(shareErr, errNoAccess):
+		default:
+			if writeIfUnavailable(w, shareErr) {
+				return
+			}
+			platform.WriteError(w, http.StatusInternalServerError, "could not open file")
+			return
+		}
+	}
 	if err != nil {
 		if errors.Is(err, ErrFileNotFound) {
 			platform.WriteError(w, http.StatusNotFound, "file not found")
@@ -713,6 +736,7 @@ func (handler *Handler) serveFile(
 		return
 	}
 
+	handler.emitDownloaded(fileID.Hex(), ownerID.Hex(), fileOwnerID.Hex())
 	disposition := "attachment"
 	if preview {
 		disposition = "inline"
@@ -744,7 +768,6 @@ func (handler *Handler) serveFile(
 	w.WriteHeader(http.StatusOK)
 
 	if _, err := io.Copy(w, content); err != nil {
-		// Response headers are already sent; the connection will be closed.
 		return
 	}
 }
