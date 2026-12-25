@@ -16,3 +16,6 @@ coverage.out
 keys/
 
 certs/
+
+.dev/
+bin/
