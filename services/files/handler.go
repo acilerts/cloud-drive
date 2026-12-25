@@ -382,7 +382,7 @@ func (handler *Handler) renameFile(
 
 		return
 	}
-	handler.emitRenamed(fileID.Hex(), ownerID.Hex(), strings.TrimSpace(request.Name))
+	handler.emitRenamed(r.Context(), fileID.Hex(), ownerID.Hex(), strings.TrimSpace(request.Name))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -529,7 +529,7 @@ func (handler *Handler) uploadFile(
 	}
 
 	file.SHA256 = actualHash
-	handler.emitNodeCreated(file.ID.Hex(), "file", ownerID.Hex(), parentID, name, fileHeader.Size, contentType)
+	handler.emitNodeCreated(r.Context(), file.ID.Hex(), "file", ownerID.Hex(), parentID, name, fileHeader.Size, contentType)
 	w.Header().Set("X-File-SHA256", actualHash)
 	platform.WriteJSON(w, http.StatusCreated, file)
 }
@@ -736,7 +736,7 @@ func (handler *Handler) serveFile(
 		return
 	}
 
-	handler.emitDownloaded(fileID.Hex(), ownerID.Hex(), fileOwnerID.Hex())
+	handler.emitDownloaded(r.Context(), fileID.Hex(), ownerID.Hex(), fileOwnerID.Hex())
 	disposition := "attachment"
 	if preview {
 		disposition = "inline"

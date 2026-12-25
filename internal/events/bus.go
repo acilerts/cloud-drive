@@ -10,9 +10,16 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 )
 
 const StreamName = "EVENTS"
+
+var tracer = otel.Tracer("cloud-drive/events")
 
 type Bus struct {
 	nc     *nats.Conn
@@ -66,8 +73,20 @@ func (b *Bus) Publish(ctx context.Context, subject string, ev Event) error {
 	if err != nil {
 		return fmt.Errorf("encode event: %w", err)
 	}
-	_, err = b.js.PublishMsg(ctx, &nats.Msg{Subject: subject, Data: data}, jetstream.WithMsgID(ev.MetaID()))
-	if err != nil {
+
+	ctx, span := tracer.Start(ctx, "publish "+subject,
+		trace.WithSpanKind(trace.SpanKindProducer),
+		trace.WithAttributes(
+			attribute.String("messaging.system", "nats"),
+			attribute.String("messaging.destination.name", subject)))
+	defer span.End()
+
+	msg := &nats.Msg{Subject: subject, Data: data, Header: nats.Header{}}
+	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(msg.Header))
+
+	if _, err = b.js.PublishMsg(ctx, msg, jetstream.WithMsgID(ev.MetaID())); err != nil {
+		span.RecordError(err)
+		span.SetStatus(codes.Error, "publish failed")
 		return fmt.Errorf("publish %s: %w", subject, err)
 	}
 	return nil
@@ -99,7 +118,17 @@ func (b *Bus) Subscribe(ctx context.Context, durable string, subjects []string, 
 		return nil, fmt.Errorf("create consumer %s: %w", durable, err)
 	}
 	cc, err := cons.Consume(func(msg jetstream.Msg) {
-		mctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		pctx := otel.GetTextMapPropagator().Extract(context.Background(),
+			propagation.HeaderCarrier(msg.Headers()))
+		pctx, span := tracer.Start(pctx, "process "+msg.Subject(),
+			trace.WithSpanKind(trace.SpanKindConsumer),
+			trace.WithAttributes(
+				attribute.String("messaging.system", "nats"),
+				attribute.String("messaging.destination.name", msg.Subject()),
+				attribute.String("messaging.consumer", durable)))
+		defer span.End()
+
+		mctx, cancel := context.WithTimeout(pctx, 20*time.Second)
 		defer cancel()
 
 		herr := h(mctx, msg.Subject(), msg.Data())
@@ -107,10 +136,14 @@ func (b *Bus) Subscribe(ctx context.Context, durable string, subjects []string, 
 		case herr == nil:
 			_ = msg.Ack()
 		case errors.Is(herr, ErrPermanent):
+			span.RecordError(herr)
+			span.SetStatus(codes.Error, "permanent error")
 			b.logger.Error("event dropped (permanent error)",
 				"consumer", durable, "subject", msg.Subject(), "error", herr)
 			_ = msg.Term()
 		default:
+			span.RecordError(herr)
+			span.SetStatus(codes.Error, "handling failed, will retry")
 			attempt := uint64(1)
 			if md, merr := msg.Metadata(); merr == nil {
 				attempt = md.NumDelivered

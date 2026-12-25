@@ -120,7 +120,8 @@ func TestSharingClientUnavailable(t *testing.T) {
 
 func TestEmitWithoutPublisherIsSafe(t *testing.T) {
 	h := &Handler{}
-	h.emitDownloaded(idFile, idRequester, idOwner)
-	h.emitRenamed(idFile, idOwner, "novo.txt")
-	h.emitNodeCreated(idFile, "file", idOwner, nil, "a.txt", 1, "text/plain")
+	ctx := context.Background()
+	h.emitDownloaded(ctx, idFile, idRequester, idOwner)
+	h.emitRenamed(ctx, idFile, idOwner, "novo.txt")
+	h.emitNodeCreated(ctx, idFile, "file", idOwner, nil, "a.txt", 1, "text/plain")
 }
