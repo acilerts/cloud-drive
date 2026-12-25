@@ -4,7 +4,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 OUT=certs
-SERVICES=(users files notifications gateway)
+SERVICES=(users files notifications gateway analytics)
 
 mkdir -p "$OUT"
 chmod 700 "$OUT"

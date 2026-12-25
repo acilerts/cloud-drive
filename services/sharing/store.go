@@ -361,6 +361,7 @@ type SharedItem struct {
 	Name       string `json:"name"`
 	Kind       string `json:"kind"`
 	OwnerID    string `json:"ownerId"`
+	OwnerName  string `json:"ownerName"`
 	Via        string `json:"via"`
 	GroupName  string `json:"groupName,omitempty"`
 	At         string `json:"at"`
@@ -371,13 +372,17 @@ func (s *Store) SharedWithUser(ctx context.Context, uid string) ([]SharedItem, e
 		{"direct", `
 MATCH (:User {id: $uid})-[a:HAS_ACCESS]->(r:Resource)
 WHERE r.ownerId IS NOT NULL
+OPTIONAL MATCH (o:User {id: r.ownerId})
 RETURN a.id AS shareId, r.id AS rid, r.name AS name, r.kind AS kind,
-       r.ownerId AS ownerId, '' AS groupName, a.at AS at`},
+       r.ownerId AS ownerId, coalesce(o.name, '') AS ownerName,
+       '' AS groupName, a.at AS at`},
 		{"group", `
 MATCH (:User {id: $uid})-[:MEMBER_OF]->(g:Group)-[a:HAS_ACCESS]->(r:Resource)
 WHERE r.ownerId IS NOT NULL
+OPTIONAL MATCH (o:User {id: r.ownerId})
 RETURN a.id AS shareId, r.id AS rid, r.name AS name, r.kind AS kind,
-       r.ownerId AS ownerId, g.name AS groupName, a.at AS at`},
+       r.ownerId AS ownerId, coalesce(o.name, '') AS ownerName,
+       g.name AS groupName, a.at AS at`},
 	}
 	seen := map[string]bool{}
 	out := []SharedItem{}
@@ -395,8 +400,8 @@ RETURN a.id AS shareId, r.id AS rid, r.name AS name, r.kind AS kind,
 			out = append(out, SharedItem{
 				ShareID: asString(field(rec, "shareId")), ResourceID: rid,
 				Name: asString(field(rec, "name")), Kind: asString(field(rec, "kind")),
-				OwnerID: asString(field(rec, "ownerId")), Via: item.via,
-				GroupName: asString(field(rec, "groupName")), At: asString(field(rec, "at")),
+				OwnerID: asString(field(rec, "ownerId")), OwnerName: asString(field(rec, "ownerName")),
+				Via: item.via, GroupName: asString(field(rec, "groupName")), At: asString(field(rec, "at")),
 			})
 		}
 	}
@@ -461,4 +466,12 @@ RETURN collect(DISTINCT u.id) AS ids`,
 	}
 	sort.Strings(userIDs)
 	return ownerID, userIDs, nil
+}
+
+func (s *Store) UpsertOwner(ctx context.Context, u UserInfo) error {
+	_, err := s.write(ctx, `
+MERGE (u:User {id: $id})
+SET u.email = $email, u.name = $name`,
+		map[string]any{"id": u.ID, "email": u.Email, "name": u.DisplayName()})
+	return err
 }
