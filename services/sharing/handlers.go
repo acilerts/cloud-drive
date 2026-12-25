@@ -41,6 +41,9 @@ func (s *Server) Routes(mux *http.ServeMux) {
 		platform.RequireInternal(s.internalToken, s.logger, s.handleInternalAccess))
 	mux.HandleFunc("GET /internal/resources/{id}/audience",
 		platform.RequireInternal(s.internalToken, s.logger, s.handleInternalAudience))
+
+	mux.HandleFunc("GET /internal/search",
+		platform.RequireInternal(s.internalToken, s.logger, s.handleInternalSearch))
 }
 
 func (s *Server) internalError(w http.ResponseWriter, msg string, err error) {
