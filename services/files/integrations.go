@@ -13,23 +13,23 @@ import (
 
 type nodePublisher = *events.Publisher
 
-func (handler *Handler) emitNodeCreated(nodeID, kind, ownerID string, parentID *bson.ObjectID,
-	name string, size int64, contentType string) {
+func (handler *Handler) emitNodeCreated(ctx context.Context, nodeID, kind, ownerID string,
+	parentID *bson.ObjectID, name string, size int64, contentType string) {
 	ev := &events.NodeCreated{NodeID: nodeID, Kind: kind, OwnerID: ownerID,
 		Name: name, SizeBytes: size, ContentType: contentType}
 	if parentID != nil {
 		ev.ParentID = parentID.Hex()
 	}
-	handler.publisher.Publish(events.SubjNodeCreated, ev)
+	handler.publisher.Publish(ctx, events.SubjNodeCreated, ev)
 }
 
-func (handler *Handler) emitRenamed(nodeID, ownerID, name string) {
-	handler.publisher.Publish(events.SubjNodeRenamed,
+func (handler *Handler) emitRenamed(ctx context.Context, nodeID, ownerID, name string) {
+	handler.publisher.Publish(ctx, events.SubjNodeRenamed,
 		&events.NodeRenamed{NodeID: nodeID, OwnerID: ownerID, Name: name})
 }
 
-func (handler *Handler) emitDownloaded(fileID, userID, ownerID string) {
-	handler.publisher.Publish(events.SubjFileDownloaded,
+func (handler *Handler) emitDownloaded(ctx context.Context, fileID, userID, ownerID string) {
+	handler.publisher.Publish(ctx, events.SubjFileDownloaded,
 		&events.FileDownloaded{FileID: fileID, UserID: userID, OwnerID: ownerID})
 }
 

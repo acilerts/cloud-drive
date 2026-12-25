@@ -138,7 +138,7 @@ func New(cfg Config) *Client {
 	return &Client{
 		cfg: cfg,
 		http: &http.Client{
-			Transport:     transport,
+			Transport:     platform.TraceTransport(transport),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		breaker: newBreaker(cfg.FailureThreshold, cfg.OpenTimeout, func(from, to string) {

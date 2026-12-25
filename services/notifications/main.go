@@ -70,6 +70,16 @@ func run(logger *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	shutdownTracing, err := platform.InitTracing(ctx, "notifications", logger)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		c, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = shutdownTracing(c)
+	}()
+
 	store, err := OpenStore(ctx, logger, hosts, keyspace)
 	if err != nil {
 		return err
@@ -93,7 +103,7 @@ func run(logger *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              ":" + port,
-		Handler:           platform.Recover(logger, platform.Timeout(requestTimeout, logger, mux)),
+		Handler:           platform.TraceHandler("notifications", platform.Recover(logger, platform.Timeout(requestTimeout, logger, mux))),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

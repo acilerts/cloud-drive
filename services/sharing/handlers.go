@@ -76,15 +76,15 @@ func (s *Server) ctx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), 10*time.Second)
 }
 
-func (s *Server) emit(subject string, ev events.Event) {
+func (s *Server) emit(ctx context.Context, subject string, ev events.Event) {
 	bus := s.bus.Load()
 	if bus == nil || !bus.Connected() {
 		s.logger.Warn("event not published, bus unavailable", "subject", subject)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := bus.Publish(ctx, subject, ev); err != nil {
+	if err := bus.Publish(pctx, subject, ev); err != nil {
 		s.logger.Error("event publish failed", "subject", subject, "error", err)
 	}
 }
@@ -142,7 +142,7 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logger.Info("group created", "userId", uid, "groupId", id)
-	s.emit(events.SubjGroupCreated, &events.GroupCreated{GroupID: id, OwnerID: uid, Name: name})
+	s.emit(r.Context(), events.SubjGroupCreated, &events.GroupCreated{GroupID: id, OwnerID: uid, Name: name})
 	platform.WriteJSON(w, http.StatusCreated, map[string]string{"id": id, "name": name})
 }
 
@@ -182,7 +182,7 @@ func (s *Server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logger.Info("group deleted", "userId", uid, "groupId", id)
-	s.emit(events.SubjGroupDeleted, &events.GroupDeleted{GroupID: id, OwnerID: uid})
+	s.emit(r.Context(), events.SubjGroupDeleted, &events.GroupDeleted{GroupID: id, OwnerID: uid})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -223,7 +223,7 @@ func (s *Server) handleAddMember(w http.ResponseWriter, r *http.Request) {
 	}
 	if added {
 		s.logger.Info("group member added", "userId", uid, "groupId", gid, "memberId", info.ID)
-		s.emit(events.SubjMemberAdded, &events.MemberChanged{GroupID: gid, OwnerID: uid, MemberID: info.ID})
+		s.emit(r.Context(), events.SubjMemberAdded, &events.MemberChanged{GroupID: gid, OwnerID: uid, MemberID: info.ID})
 	}
 	platform.WriteJSON(w, http.StatusOK, Member{ID: info.ID, Email: info.Email, Name: info.DisplayName()})
 }
@@ -249,7 +249,7 @@ func (s *Server) handleRemoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logger.Info("group member removed", "userId", uid, "groupId", gid, "memberId", member)
-	s.emit(events.SubjMemberRemoved, &events.MemberChanged{GroupID: gid, OwnerID: uid, MemberID: member})
+	s.emit(r.Context(), events.SubjMemberRemoved, &events.MemberChanged{GroupID: gid, OwnerID: uid, MemberID: member})
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -284,6 +284,8 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 	)
 	ctx, cancel := s.ctx(r)
 	defer cancel()
+
+	s.rememberOwner(ctx, uid)
 
 	switch req.GranteeType {
 	case "user":
@@ -333,7 +335,7 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 	if res.Created {
 		s.logger.Info("share created", "userId", uid, "resourceId", req.ResourceID,
 			"granteeType", req.GranteeType, "granteeId", granteeID)
-		s.emit(events.SubjShareCreated, &events.ShareCreated{
+		s.emit(r.Context(), events.SubjShareCreated, &events.ShareCreated{
 			ShareID: res.ShareID, ResourceID: req.ResourceID, ResourceName: res.ResourceName,
 			ResourceKind: res.ResourceKind, OwnerID: uid, GranteeType: req.GranteeType,
 			GranteeID: granteeID, RecipientIDs: recipients,
@@ -421,7 +423,7 @@ func (s *Server) handleRevokeShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.logger.Info("share revoked", "userId", uid, "shareId", id, "resourceId", rv.ResourceID)
-	s.emit(events.SubjShareRevoked, &events.ShareRevoked{
+	s.emit(r.Context(), events.SubjShareRevoked, &events.ShareRevoked{
 		ShareID: id, ResourceID: rv.ResourceID, OwnerID: uid,
 		GranteeType: rv.GranteeType, GranteeID: rv.GranteeID,
 	})

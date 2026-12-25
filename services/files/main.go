@@ -63,6 +63,16 @@ func run(logger *slog.Logger) error {
 	)
 	defer stop()
 
+	shutdownTracing, err := platform.InitTracing(ctx, "files", logger)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		c, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = shutdownTracing(c)
+	}()
+
 	minioEndpoint, err := platform.Required("MINIO_ENDPOINT")
 	if err != nil {
 		return err
@@ -160,7 +170,7 @@ func run(logger *slog.Logger) error {
 
 	server := &http.Server{
 		Addr:              ":" + port,
-		Handler:           platform.LogOutcomes(logger, publicKey, platform.Recover(logger, platform.Timeout(requestTimeout, logger, mux))),
+		Handler:           platform.TraceHandler("files", platform.LogOutcomes(logger, publicKey, platform.Recover(logger, platform.Timeout(requestTimeout, logger, mux)))),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

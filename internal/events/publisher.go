@@ -34,7 +34,7 @@ func (p *Publisher) Run(ctx context.Context, url, name string) {
 	}
 }
 
-func (p *Publisher) Publish(subject string, ev Event) {
+func (p *Publisher) Publish(ctx context.Context, subject string, ev Event) {
 	if p == nil {
 		return
 	}
@@ -43,9 +43,9 @@ func (p *Publisher) Publish(subject string, ev Event) {
 		p.logger.Warn("event not published, bus unavailable", "subject", subject)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	pctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	if err := bus.Publish(ctx, subject, ev); err != nil {
+	if err := bus.Publish(pctx, subject, ev); err != nil {
 		p.logger.Error("event publish failed", "subject", subject, "error", err)
 	}
 }
