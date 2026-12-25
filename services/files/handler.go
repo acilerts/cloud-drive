@@ -121,7 +121,7 @@ func (handler *Handler) createFolder(
 		}
 		return
 	}
-
+	handler.emitNodeCreated(r.Context(), folder.ID.Hex(), "folder", ownerID.Hex(), parentID, folder.Name, 0, "")
 	platform.WriteJSON(w, http.StatusCreated, folder)
 }
 
@@ -196,85 +196,6 @@ func (handler *Handler) listFolders(
 	platform.WriteJSON(w, http.StatusOK, folders)
 }
 
-func (handler *Handler) listFolderContents(
-	w http.ResponseWriter,
-	r *http.Request,
-) {
-	ownerID, err := handler.authenticate(r)
-	if err != nil {
-		platform.WriteError(w, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-
-	var parentID *bson.ObjectID
-
-	parentIDValue := r.URL.Query().Get("parentId")
-
-	if parentIDValue != "" {
-		id, err := bson.ObjectIDFromHex(parentIDValue)
-		if err != nil {
-			platform.WriteError(w, http.StatusBadRequest, "invalid parentId")
-			return
-		}
-
-		parentID = &id
-	}
-
-	contents, err := handler.service.ListFolderContents(
-		r.Context(),
-		ownerID,
-		parentID,
-	)
-	if err != nil {
-		switch {
-		case errors.Is(err, ErrParentNotFound):
-			platform.WriteError(w, http.StatusNotFound, "parent folder not found")
-
-		default:
-			platform.WriteError(w, http.StatusInternalServerError, "could not list folder contents")
-		}
-
-		return
-	}
-
-	platform.WriteJSON(w, http.StatusOK, contents)
-}
-
-func (handler *Handler) search(w http.ResponseWriter, r *http.Request) {
-	ownerID, err := handler.authenticate(r)
-	if err != nil {
-		platform.WriteError(w, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-
-	query := r.URL.Query().Get("q")
-
-	results, err := handler.service.Search(
-		r.Context(),
-		ownerID,
-		query,
-	)
-	if err != nil {
-		if err == ErrInvalidSearchQuery {
-			platform.WriteError(
-				w,
-				http.StatusBadRequest,
-				"invalid search query",
-			)
-			return
-		}
-
-		platform.WriteError(
-			w,
-			http.StatusInternalServerError,
-			"could not search content",
-		)
-		return
-	}
-
-	platform.WriteJSON(w, http.StatusOK, results)
-}
-
 func (handler *Handler) renameFolder(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -327,7 +248,7 @@ func (handler *Handler) renameFolder(
 
 		return
 	}
-
+	handler.emitRenamed(r.Context(), folderID.Hex(), ownerID.Hex(), strings.TrimSpace(request.Name))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -661,6 +582,7 @@ func (handler *Handler) uploadFileVersion(
 
 	file.SHA256 = actualHash
 	w.Header().Set("X-File-SHA256", actualHash)
+	handler.emitVersion(r.Context(), file.ID.Hex(), ownerID.Hex(), file.Name, file.CurrentVersion, fileHeader.Size)
 	platform.WriteJSON(w, http.StatusCreated, file)
 }
 
