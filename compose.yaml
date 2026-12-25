@@ -1,3 +1,5 @@
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
 x-log-env: &log-env
   LOG_DIR: /var/log/app
   LOG_HMAC_KEY: ${LOG_HMAC_KEY:?set LOG_HMAC_KEY in .env}
@@ -47,7 +49,7 @@ services:
       dockerfile: services/users/Dockerfile
     restart: unless-stopped
     environment:
-      <<: *log-env
+      <<: [*log-env, *otel-env]
       USERS_PORT: ${USERS_PORT}
       MONGO_URI: ${MONGO_URI}
       SMTP_HOST: ${SMTP_HOST}
@@ -90,7 +92,7 @@ services:
       dockerfile: services/files/Dockerfile
     restart: unless-stopped
     environment:
-      <<: *log-env
+      <<: [*log-env, *otel-env]      
       FILES_PORT: ${FILES_PORT}
       MONGO_URI: ${MONGO_URI}
       FILES_MONGO_DB: ${FILES_MONGO_DB}
@@ -163,7 +165,7 @@ services:
       dockerfile: services/notifications/Dockerfile
     restart: unless-stopped
     environment:
-      <<: *log-env
+      <<: [*log-env, *otel-env]
       NOTIFICATIONS_PORT: ${NOTIFICATIONS_PORT:-8084}
       CASSANDRA_HOSTS: cassandra
       CASSANDRA_KEYSPACE: ${CASSANDRA_KEYSPACE:-cloud_drive_notifications}
@@ -227,7 +229,7 @@ services:
       dockerfile: services/sharing/Dockerfile
     restart: unless-stopped
     environment:
-      <<: *log-env
+      <<: [*log-env, *otel-env]
       SHARING_PORT: ${SHARING_PORT:-8083}
       NEO4J_URI: bolt://neo4j:7687
       NEO4J_USER: neo4j
@@ -254,6 +256,38 @@ services:
         condition: service_healthy
       users:
         condition: service_started
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    restart: unless-stopped
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${JAEGER_UI_PORT:-16686}:16686"
+
+  analytics:
+    build:
+      context: .
+      dockerfile: services/analytics/Dockerfile
+    restart: unless-stopped
+    environment:
+      <<: [*log-env, *otel-env]
+      ANALYTICS_PORT: ${ANALYTICS_PORT:-8085}
+      MONGO_URI: ${MONGO_URI}
+      ANALYTICS_MONGO_DB: ${ANALYTICS_MONGO_DB:-analytics}
+      NATS_URL: nats://nats:4222
+      JWT_PUBLIC_KEY_FILE: /run/secrets/jwt_public.pem
+      REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-}
+    volumes:
+      - ./keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
+      - logs-data:/var/log/app
+    ports:
+      - "127.0.0.1:${ANALYTICS_PORT:-8085}:${ANALYTICS_PORT:-8085}"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      nats:
+        condition: service_healthy
 
 volumes:
   mongo-data:
