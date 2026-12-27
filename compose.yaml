@@ -108,6 +108,12 @@ services:
       REQUEST_TIMEOUT: ${FILES_REQUEST_TIMEOUT:-5m}
       NATS_URL: nats://nats:4222
       SHARING_SERVICE_URL: http://sharing:${SHARING_PORT:-8083}
+      REDIS_ADDR: redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      CACHE_HOT_THRESHOLD: ${CACHE_HOT_THRESHOLD:-}
+      CACHE_HOT_WINDOW: ${CACHE_HOT_WINDOW:-}
+      CACHE_TTL: ${CACHE_TTL:-}
+      CACHE_MAX_FILE_KB: ${CACHE_MAX_FILE_KB:-}
     volumes:
       - logs-data:/var/log/app
       - ./keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
@@ -288,6 +294,21 @@ services:
         condition: service_healthy
       nats:
         condition: service_healthy
+
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru",
+              "--save", "", "--appendonly", "no",
+              "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
 
 volumes:
   mongo-data:
