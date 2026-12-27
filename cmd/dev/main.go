@@ -249,6 +249,9 @@ func (a *App) cmdCall(args []string) error {
 	fs := flag.NewFlagSet("call", flag.ContinueOnError)
 	save := fs.String("s", "", "sačuvaj id iz odgovora pod ovim imenom")
 	out := fs.String("o", "", "upiši telo odgovora u ovaj fajl")
+
+	expect := fs.Int("e", 0, "očekivani HTTP status (nenulti izlaz ako se razlikuje)")
+
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -274,13 +277,23 @@ func (a *App) cmdCall(args []string) error {
 	if err != nil {
 		return err
 	}
-	return a.printResult(status, body, hdr, *save, *out)
+
+	if err := a.printResult(status, body, hdr, *save, *out); err != nil {
+		return err
+	}
+	if *expect != 0 && status != *expect {
+		return fmt.Errorf("očekivan HTTP %d, dobijen %d", *expect, status)
+	}
+	return nil
 }
 
 func (a *App) cmdUpload(args []string) error {
 	fs := flag.NewFlagSet("upload", flag.ContinueOnError)
 	save := fs.String("s", "", "sačuvaj id datoteke pod ovim imenom")
 	version := fs.String("v", "", "ID datoteke čija se nova verzija otprema")
+
+	expect := fs.Int("e", 0, "očekivani HTTP status (nenulti izlaz ako se razlikuje)")
+
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -338,7 +351,14 @@ func (a *App) cmdUpload(args []string) error {
 	if err != nil {
 		return err
 	}
-	return a.printResult(status, body, hdr, *save, "")
+
+	if err := a.printResult(status, body, hdr, *save, ""); err != nil {
+		return err
+	}
+	if *expect != 0 && status != *expect {
+		return fmt.Errorf("očekivan HTTP %d, dobijen %d", *expect, status)
+	}
+	return nil
 }
 
 func (a *App) cmdPub(args []string) error {

@@ -26,6 +26,7 @@ type Handler struct {
 	publicKey ed25519.PublicKey
 	publisher nodePublisher
 	sharing   AccessChecker
+	cache     *ContentCache
 }
 
 func NewHandler(service *Service, publicKey ed25519.PublicKey) *Handler {
@@ -55,6 +56,7 @@ func (handler *Handler) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /files/{fileId}/versions", handler.uploadFileVersion)
 	mux.HandleFunc("GET /files/{fileId}/download", handler.downloadFile)
 	mux.HandleFunc("GET /files/{fileId}/preview", handler.previewFile)
+	mux.HandleFunc("GET /files/{fileId}/details", handler.fileDetails)
 }
 
 func (handler *Handler) createFolder(
@@ -618,7 +620,7 @@ func (handler *Handler) serveFile(
 	}
 
 	fileOwnerID := ownerID
-	file, version, content, err := handler.service.OpenFile(
+	file, version, content, err := handler.openFile(
 		r.Context(),
 		fileOwnerID,
 		fileID,
@@ -628,7 +630,7 @@ func (handler *Handler) serveFile(
 		switch {
 		case shareErr == nil:
 			fileOwnerID = sharedOwner
-			file, version, content, err = handler.service.OpenFile(
+			file, version, content, err = handler.openFile(
 				r.Context(),
 				fileOwnerID,
 				fileID,
