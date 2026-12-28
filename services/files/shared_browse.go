@@ -118,7 +118,7 @@ func (handler *Handler) listFolderContents(w http.ResponseWriter, r *http.Reques
 	platform.WriteJSON(w, http.StatusOK, contents)
 }
 
-func (handler *Handler) search(w http.ResponseWriter, r *http.Request) {
+func (handler *Handler) searchMongo(w http.ResponseWriter, r *http.Request) {
 	ownerID, err := handler.authenticate(r)
 	if err != nil {
 		platform.WriteError(w, http.StatusUnauthorized, "unauthorized")

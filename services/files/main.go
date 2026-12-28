@@ -156,6 +156,10 @@ func run(logger *slog.Logger) error {
 		return err
 	}
 
+	if err := setupSearch(ctx, logger, handler); err != nil {
+		return err
+	}
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc(

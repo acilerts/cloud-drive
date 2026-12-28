@@ -114,6 +114,8 @@ services:
       CACHE_HOT_WINDOW: ${CACHE_HOT_WINDOW:-}
       CACHE_TTL: ${CACHE_TTL:-}
       CACHE_MAX_FILE_KB: ${CACHE_MAX_FILE_KB:-}
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      ES_INDEX: ${ES_INDEX:-}
     volumes:
       - logs-data:/var/log/app
       - ./keys/jwt_public.pem:/run/secrets/jwt_public.pem:ro
@@ -295,7 +297,6 @@ services:
       nats:
         condition: service_healthy
 
-
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -310,6 +311,22 @@ services:
       timeout: 3s
       retries: 10
 
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 40s
+
 volumes:
   mongo-data:
   minio-data:
@@ -317,5 +334,6 @@ volumes:
   nats-data:
   neo4j-data:
   logs-data:
+  es-data:
 
 
