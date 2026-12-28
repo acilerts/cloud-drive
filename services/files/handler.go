@@ -27,6 +27,7 @@ type Handler struct {
 	publisher nodePublisher
 	sharing   AccessChecker
 	cache     *ContentCache
+	index     NodeIndex
 }
 
 func NewHandler(service *Service, publicKey ed25519.PublicKey) *Handler {

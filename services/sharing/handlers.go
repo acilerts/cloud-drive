@@ -45,6 +45,9 @@ func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /internal/search",
 		platform.RequireInternal(s.internalToken, s.logger, s.handleInternalSearch))
 
+	mux.HandleFunc("GET /internal/shared-roots",
+		platform.RequireInternal(s.internalToken, s.logger, s.handleInternalSharedRoots))
+
 	mux.HandleFunc("GET /internal/resources/{id}/shares",
 		platform.RequireInternal(s.internalToken, s.logger, s.handleInternalResourceShares))
 }

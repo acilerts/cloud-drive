@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -78,15 +77,6 @@ func (rl *rateLimiter) allow(key string, now time.Time) (bool, time.Duration) {
 }
 
 func clientKey(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if first, _, ok := strings.Cut(xff, ","); ok {
-			if trimmed := strings.TrimSpace(first); trimmed != "" {
-				return trimmed
-			}
-		} else if trimmed := strings.TrimSpace(xff); trimmed != "" {
-			return trimmed
-		}
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err == nil && host != "" {
 		return host

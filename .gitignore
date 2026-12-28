@@ -19,3 +19,5 @@ certs/
 
 .dev/
 bin/
+
+reports/
