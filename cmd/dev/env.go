@@ -83,7 +83,7 @@ func loadConfig() (*Config, error) {
 }
 
 func (c *Config) get(key, def string) string {
-	if v := os.Getenv(key); v != "" {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		return v
 	}
 	if v := c.Env[key]; v != "" {
@@ -108,6 +108,8 @@ var routes = []route{
 	{"/internal/resources", "sharing"},
 	{"/internal/search", "sharing"},
 	{"/internal/notifications", "notifications"},
+	{"/internal/analytics", "analytics"},
+	{"/analytics", "analytics"},
 	{"/register", "users"}, {"/confirm", "users"}, {"/login", "users"}, {"/password", "users"},
 	{"/magic", "users"}, {"/quota", "users"}, {"/admin", "users"}, {"/me", "users"},
 	{"/files", "files"}, {"/folders", "files"}, {"/search", "files"},

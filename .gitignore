@@ -21,3 +21,4 @@ certs/
 bin/
 
 reports/
+attacks/*.log
