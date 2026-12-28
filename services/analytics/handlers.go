@@ -12,13 +12,19 @@ import (
 )
 
 type Server struct {
-	store  *Store
-	logger *slog.Logger
-	jwtPub ed25519.PublicKey
+	store         *Store
+	logger        *slog.Logger
+	jwtPub        ed25519.PublicKey
+	proj          *Projector
+	pstore        *ProjStore
+	internalToken string
 }
 
 func (s *Server) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /activity", s.handleActivity)
+	mux.HandleFunc("GET /analytics/me", s.handleStats)
+	mux.HandleFunc("POST /internal/analytics/rebuild",
+		platform.RequireInternal(s.internalToken, s.logger, s.handleRebuild))
 }
 
 type activityDTO struct {

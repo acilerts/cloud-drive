@@ -57,6 +57,14 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("load jwt public key: %w", err)
 	}
 
+	internalToken, err := platform.Required("INTERNAL_API_TOKEN")
+	if err != nil {
+		return err
+	}
+	if len(internalToken) < 32 {
+		return fmt.Errorf("INTERNAL_API_TOKEN must be at least 32 characters")
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -87,7 +95,16 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("ensure indexes: %w", err)
 	}
 
-	app := &Server{store: store, logger: logger, jwtPub: jwtPub}
+	app := &Server{store: store, logger: logger, jwtPub: jwtPub, internalToken: internalToken}
+
+	pstore := NewProjStore(client.Database(dbName), store.events)
+	if err := pstore.EnsureIndexes(idxCtx); err != nil {
+		return fmt.Errorf("ensure projection indexes: %w", err)
+	}
+	projector := &Projector{logger: logger, src: pstore, model: pstore}
+	app.proj, app.pstore = projector, pstore
+	go projector.Run(ctx, time.Second)
+
 	consumer := &Consumer{logger: logger, sink: store}
 	go consumer.Run(ctx, natsURL)
 
